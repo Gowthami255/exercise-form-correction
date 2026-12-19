@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Real Time Exercise Correction</title>
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            padding: 20px;
+            font-family: Arial, sans-serif;
+            background: #f3f5f9;
+            color: #222;
+        }
+
+        .container {
+            max-width: 1000px;
+            margin: auto;
+            background: white;
+            padding: 25px;
+            border-radius: 12px;
+            box-shadow: 0 3px 15px rgba(0,0,0,0.1);
+        }
+
+        h1 {
+            text-align: center;
+            color: #263b75;
+        }
+
+        .section {
+            margin: 20px 0;
+        }
+
+        .options {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 18px;
+            margin-top: 10px;
+        }
+
+        label {
+            cursor: pointer;
+        }
+
+        button {
+            border: none;
+            padding: 12px 25px;
+            margin: 10px 8px 10px 0;
+            border-radius: 6px;
+            font-size: 16px;
+            cursor: pointer;
+            color: white;
+        }
+
+        #startBtn {
+            background: #198754;
+        }
+
+        #stopBtn {
+            background: #dc3545;
+        }
+
+        button:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+
+        .video-container {
+            text-align: center;
+            margin-top: 20px;
+        }
+
+        #feed {
+            display: none;
+            width: 100%;
+            max-width: 720px;
+            border-radius: 10px;
+            border: 2px solid #ddd;
+        }
+
+        #ph {
+            padding: 70px 15px;
+            background: #e9edf5;
+            border-radius: 10px;
+            color: #555;
+        }
+
+        #feedback {
+            padding: 15px;
+            margin-top: 20px;
+            border-radius: 8px;
+            background: #f0f0f0;
+            font-size: 20px;
+            font-weight: bold;
+            text-align: center;
+        }
+
+        #feedback.good {
+            background: #d4edda;
+            color: #155724;
+        }
+
+        #feedback.bad {
+            background: #f8d7da;
+            color: #721c24;
+        }
+
+        .stats {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+            gap: 12px;
+            margin-top: 20px;
+        }
+
+        .stat {
+            padding: 15px;
+            background: #eef2ff;
+            border-radius: 8px;
+            text-align: center;
+        }
+
+        .stat strong {
+            display: block;
+            font-size: 23px;
+            color: #263b75;
+            margin-top: 8px;
+        }
+
+        #angles {
+            margin-top: 15px;
+            color: #555;
+            text-align: center;
+            font-size: 14px;
+        }
+
+        @media (max-width: 600px) {
+            body {
+                padding: 8px;
+            }
+
+            .container {
+                padding: 15px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+<div class="container">
+
+    <h1>Real Time Exercise Correction</h1>
+
+    <div class="section">
+        <h3>Select Exercise</h3>
+
+        <div class="options">
+            <label>
+                <input type="radio" name="ex" value="squat" checked>
+                Squat
+            </label>
+
+            <label>
+                <input type="radio" name="ex" value="pushup">
+                Push-up
+            </label>
+
+            <label>
+                <input type="radio" name="ex" value="plank">
+                Plank
+            </label>
+        </div>
+    </div>
+
+    <div class="section">
+        <h3>Select Language</h3>
+
+        <div class="options">
+            <label>
+                <input type="radio" name="lg" value="en" checked>
+                English
+            </label>
+
+            <label>
+                <input type="radio" name="lg" value="hi">
+                Hindi
+            </label>
+
+            <label>
+                <input type="radio" name="lg" value="kn">
+                Kannada
+            </label>
+        </div>
+    </div>
+
+    <div class="section">
+        <button id="startBtn">Start</button>
+        <button id="stopBtn">Stop</button>
+    </div>
+
+    <div class="video-container">
+
+        <div id="ph">
+            Select an exercise and press Start to begin.
+        </div>
+
+        <img id="feed" alt="Exercise camera feed">
+
+    </div>
+
+    <div id="feedback">
+        Waiting to start...
+    </div>
+
+    <div class="stats">
+
+        <div class="stat">
+            Reps
+            <strong id="reps">0</strong>
+        </div>
+
+        <div class="stat">
+            Correct Reps
+            <strong id="correct">0</strong>
+        </div>
+
+        <div class="stat">
+            Form Score
+            <strong id="score">0%</strong>
+        </div>
+
+        <div class="stat">
+            Hold Time
+            <strong id="hold">0s</strong>
+        </div>
+
+    </div>
+
+    <div id="angles"></div>
+
+</div>
+
+<script>
+    const $ = id => document.getElementById(id);
+
+    const val = name => {
+        const selected = document.querySelector(
+            `input[name="${name}"]:checked`
+        );
+
+        return selected ? selected.value : "";
+    };
+
+    let lastEvent = 0;
+    let timer = null;
+    let audioPlayer = null;
+    let polling = false;
+    let starting = false;
+
+    // Stop any currently playing feedback audio.
+    function stopAudio() {
+        if (audioPlayer) {
+            audioPlayer.pause();
+            audioPlayer.currentTime = 0;
+            audioPlayer.onended = null;
+            audioPlayer = null;
+        }
+    }
+
+    // Play only one feedback audio at a time.
+    function playFeedback(key, language) {
+        stopAudio();
+
+        if (!key || !language) {
+            return;
+        }
+
+        audioPlayer = new Audio(
+            `/audio/${encodeURIComponent(key)}/${encodeURIComponent(language)}.mp3`
+        );
+
+        audioPlayer.play().catch(error => {
+            console.log("Audio playback error:", error);
+        });
+    }
+
+    async function start() {
+        if (starting) return;
+
+        starting = true;
+        stopAudio();
+        clearInterval(timer);
+        polling = false;
+
+        $("startBtn").disabled = true;
+        $("startBtn").textContent = "Starting...";
+
+        const body = JSON.stringify({
+            exercise: val("ex"),
+            language: val("lg")
+        });
+
+        try {
+            const response = await fetch("/api/start", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                body: body
+            });
+
+            if (!response.ok) {
+                alert("Could not start the exercise. Please try again.");
+                return;
+            }
+
+            lastEvent = 0;
+
+            $("feed").src = "/video_feed?t=" + Date.now();
+            $("feed").style.display = "block";
+
+            $("ph").style.display = "none";
+
+            $("feedback").className = "";
+            $("feedback").textContent = "Get into position...";
+
+            timer = setInterval(poll, 400);
+
+        } catch (error) {
+            console.error("Start error:", error);
+            alert("Unable to connect to the Flask server.");
+        } finally {
+            starting = false;
+            $("startBtn").disabled = false;
+            $("startBtn").textContent = "Start";
+        }
+    }
+
+    async function stop() {
+        clearInterval(timer);
+        timer = null;
+
+        stopAudio();
+        polling = false;
+
+        try {
+            await fetch("/api/stop", {
+                method: "POST"
+            });
+        } catch (error) {
+            console.error("Stop error:", error);
+        }
+
+        $("feed").src = "";
+        $("feed").style.display = "none";
+
+        $("ph").style.display = "block";
+        $("ph").textContent =
+            "Session stopped. Press Start to begin again.";
+
+        $("feedback").className = "";
+        $("feedback").textContent = "Exercise stopped.";
+    }
+
+    async function poll() {
+        if (polling) return;
+
+        polling = true;
+
+        try {
+            const response = await fetch("/api/state");
+            const s = await response.json();
+
+            if (!s.exercise) return;
+
+            $("reps").textContent = s.reps ?? 0;
+            $("correct").textContent = s.correct ?? 0;
+            $("score").textContent = (s.score ?? 0) + "%";
+            $("hold").textContent = (s.hold_seconds ?? 0) + "s";
+
+            $("angles").textContent =
+                Object.entries(s.angles || {})
+                    .map(([key, value]) => `${key}: ${value}°`)
+                    .join(" | ") +
+                (s.note ? " — " + s.note : "");
+
+            // Play audio only when a new feedback event arrives.
+            // Display a warning when no person is detected.
+if (s.note === "Person not detected") {
+
+    $("feedback").textContent =
+        "No Human Detected! Please stand in front of the camera and perform the selected exercise.";
+
+    $("feedback").className = "bad";
+
+} else if (s.event_id && s.event_id !== lastEvent) {
+
+    lastEvent = s.event_id;
+
+    $("feedback").textContent = s.feedback_text || "";
+    $("feedback").className = s.good ? "good" : "bad";
+
+    playFeedback(s.feedback_key, s.language);
+}
+
+            if (!s.running) {
+                clearInterval(timer);
+                timer = null;
+                stopAudio();
+            }
+
+        } catch (error) {
+            console.error("Status polling error:", error);
+        } finally {
+            polling = false;
+        }
+    }
+
+    $("startBtn").onclick = start;
+    $("stopBtn").onclick = stop;
+
+</script>
+
+</body>
+</html>
